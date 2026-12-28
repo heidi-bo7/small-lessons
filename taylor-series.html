@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taylor Series of sin x</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<style>
+:root{
+  --bg:#eceef2; --fg:#1d1f24; --muted:#4f5662; --panel:#f6f7f9; --border:#d9dde3;
+  --hl:#1f6fb8;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+
+/* everything lives in #frame, laid out at a fixed design size and scaled as one picture to fit the window */
+#frame{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:var(--bg)}
+#stage{position:absolute;inset:0 0 60px 0}
+.scene{position:absolute;inset:0}
+
+/* ---------- intro scene: mystery graph ---------- */
+#intro{display:grid;grid-template-rows:auto minmax(0,1fr);gap:16px;padding:.5cm;opacity:0;pointer-events:none;transition:opacity .45s}
+body.intro-mode #intro{opacity:1;pointer-events:auto}
+body.intro-mode .title{visibility:hidden}
+/* the header: two formula lines tall, always laid out, so the graphs never jump when text appears.
+   The question sits in the middle; each formula sits in a slot whose left edge and height are set from JS
+   every frame, so it moves with its graph sheet (left-aligned to it) */
+#ihdr{position:relative;height:112px;border-bottom:1px solid var(--border);overflow:hidden}
+#iqslot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap}
+.fslot{position:absolute;left:0;top:50%;transform:translateY(-50%);white-space:nowrap}
+#iq{font-size:30px;font-weight:600}
+#ffm,#gfm{font-size:20px}
+#iq,#ffm,#gfm{opacity:0;transform:translateY(8px);transition:opacity .5s,transform .5s}
+#iq.on,#ffm.on,#gfm.on{opacity:1;transform:none}
+/* one after the other: the leaving text fades out (no delay); the arriving one waits until it has gone */
+#ihdr .on{transition-delay:.45s}
+/* two graph sheets on one scale: f (left) and g (right). Narrow sheets show x from -6 to 6 only; f's sheet later
+   widens on both sides. Their position, width and opacity are set from JS every frame, so they slide in and out */
+#iplotrow{position:relative;min-height:0}
+.iplot{position:absolute;top:0;bottom:0;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+/* ---------- graph scene ---------- */
+#graph{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:minmax(0,1fr);gap:18px;padding:.5cm;pointer-events:none}
+body.graph-mode #graph{pointer-events:auto}
+.gpart{opacity:0;transition:opacity .45s}
+body.graph-mode .gpart{opacity:1;transition-delay:.45s}
+#plotwrap{position:relative;min-height:0;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#side{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;overflow-y:auto;min-height:0}
+.frow{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s,margin .45s}
+.frow.on{grid-template-rows:1fr;margin-bottom:12px}
+.fin{overflow:hidden;min-height:0;display:flex;gap:10px;align-items:flex-start;opacity:0;transform:translateX(14px);transition:opacity .4s,transform .45s}
+.frow.on .fin{opacity:1;transform:none}
+.sw{flex:none;width:22px;height:0;border-top:3px solid currentColor;border-radius:2px;margin-top:.8em}
+.feq{font-size:17px;line-height:1.55;min-width:0}
+
+/* ---------- control bar ---------- */
+#bar{position:absolute;left:0;right:0;bottom:0;height:60px;display:flex;align-items:center;gap:10px;padding:0 16px;border-top:1px solid var(--border);background:var(--panel)}
+.title{font-size:14px;color:var(--muted);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--fg);cursor:pointer}
+button.primary{background:var(--fg);color:#fff;border-color:var(--fg)}
+button:disabled{opacity:.35;cursor:default}
+#stepn{font-variant-numeric:tabular-nums;font-size:14px;color:var(--muted);min-width:6em;text-align:center;white-space:nowrap}
+#stepin{width:2.8em;font:inherit;font-variant-numeric:tabular-nums;text-align:center;color:var(--fg);padding:5px 4px;border:1px solid var(--border);border-radius:6px;background:#fff}
+#stepin:focus{outline:2px solid var(--hl);outline-offset:1px}
+</style>
+</head>
+<body>
+<div id="frame">
+<div id="stage">
+  <section class="scene" id="intro">
+    <div id="ihdr">
+      <div id="iqslot"><div id="iq">What does the graph look like?</div></div>
+      <div class="fslot" id="fslot"><div id="ffm"></div></div>
+      <div class="fslot" id="gslot"><div id="gfm"></div></div>
+    </div>
+    <div id="iplotrow">
+      <div class="iplot" id="iplotF"><canvas id="cv0"></canvas></div>
+      <div class="iplot" id="iplotG"><canvas id="cvG"></canvas></div>
+    </div>
+  </section>
+  <section class="scene" id="graph">
+    <div id="plotwrap" class="gpart"><canvas id="cv"></canvas></div>
+    <aside id="side" class="gpart"><div id="flist"></div></aside>
+  </section>
+</div>
+<div id="bar">
+  <div class="title" id="title"></div>
+  <button id="restart">Restart</button>
+  <button id="back">← Back</button>
+  <label id="stepn">Step <input id="stepin" type="text" inputmode="numeric" autocomplete="off" aria-label="Go to step (type a number, then Enter)" title="Type a step number and press Enter"> / <span id="steptot"></span></label>
+  <button id="next" class="primary">Next →</button>
+</div>
+</div>
+<script>
+// fixed design size = DESIGN × the screen, i.e. a slightly smaller-than-fullscreen window shows it at 1:1
+// (fullscreen enlarges it a little); the whole frame is scaled uniformly to fit the window, centred
+const DESIGN = 0.70;
+let FS = 1;
+function fitFrame(){
+  const f = document.getElementById('frame');
+  const DW = Math.round(screen.width*DESIGN), DH = Math.round(screen.height*DESIGN);
+  f.style.width = DW + 'px'; f.style.height = DH + 'px';
+  FS = Math.min(innerWidth/DW, innerHeight/DH);
+  f.style.transform = `translate(${(innerWidth - DW*FS)/2}px, ${(innerHeight - DH*FS)/2}px) scale(${FS})`;
+}
+fitFrame();
+addEventListener('resize', fitFrame);
+</script>
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+/* Steps (0-based; the bar shows them 1-based):
+   Intro (mystery graph):
+     0 f's graph alone, centred, on a narrow sheet x ∈ (-6, 6), under "What does the graph look like?"; its formula stays hidden
+     1 f slides out to the left; g(x) = sin x slides in to the centre, its formula left-aligned above it
+     2 f and g side by side: g (with its formula) moves right, f slides back in on the left
+     3 g and its formula fade out to the right; f returns to the centre
+     4 f's formula appears, left-aligned above f's sheet
+     5 f's sheet widens on both sides (same scale), showing the rest of f; its formula moves with the left edge
+     6 g(x) = sin x drawn on top of f; both formulas on top, two lines, left-aligned to the sheet
+   Graph scene:
+     7 empty graph · 8–14 P1 … P7 · 15 hide P1–P6 · 16 zoom out · 17–26 P8 … P17, one per step */
+const NC = 7;                         // the last polynomial before the zoom
+const NI = 9;                         // the intro polynomial f(x) = P9
+const NMAX = 17;                      // polynomials keep coming after the zoom, up to P17
+const INTRO = 7;                      // number of intro steps
+const GRAPH = INTRO;                  // empty graph
+const HIDE = GRAPH + NC + 1;          // graph keeps P7 only
+const ZOOM = HIDE + 1;                // zoom out
+const TOTAL = ZOOM + 1 + (NMAX - NC);
+const PI = Math.PI;
+const R = String.raw;
+
+const KOPTS = { throwOnError:false, strict:false };
+const tex  = (el, s) => katex.render('\\displaystyle ' + s, el, KOPTS);
+const texI = (el, s) => katex.render(s, el, KOPTS);
+const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+// text with inline math: parts starting with "$" are rendered by KaTeX
+function mixed(el, parts){
+  el.textContent = '';
+  parts.forEach(p => {
+    if (p[0] === '$'){ const s = mk('span'); texI(s, p.slice(1)); el.appendChild(s); }
+    else el.appendChild(document.createTextNode(p));
+  });
+}
+
+/* ---------- math + colours ---------- */
+function P(n, x){ let t = x, s = x; for (let k = 1; k < n; k++){ t *= -x*x/((2*k)*(2*k+1)); s += t; } return s; }
+const termTex = k => { const p = 2*k - 1; return k === 1 ? 'x' : (k % 2 === 0 ? '-' : '+') + R`\frac{x^{${p}}}{${p}!}`; };
+const polyTex = n => Array.from({length:n}, (_, i) => termTex(i + 1)).join(' ');
+const INTRO_P_COLOR = '#3e4989';      // intro: f(x) = P9 (indigo)
+const SIN_COLOR = '#c8553d';          // intro: sin x, superimposed last
+// graph scene: each Pk keeps one fixed colour.
+// P1 … P7: vivid, far-apart hues; P8 … P17 (added after the zoom): a green → blue palette (viridis)
+const COLORS = ['#e6194b','#f58231','#e0a800','#3cb44b','#00a6c8','#4363d8','#911eb4',
+                '#7ad151','#52c569','#2fb47c','#1fa187','#21918c','#277f8e','#2e6e8e','#365c8d','#3f4788','#46327e'];
+
+/* ---------- sidebar ---------- */
+const flist = document.getElementById('flist');
+const fRows = Array.from({length:NMAX}, (_, i) => {
+  const k = i + 1;
+  const el = mk('div','frow'), fin = mk('div','fin'), sw = mk('span','sw'), fe = mk('div','feq');
+  // P1…P7 written out in full; from P8 on, just the start and the newest term
+  texI(fe, `P_{${k}}(x) = ${k <= NC ? polyTex(k) : R`${polyTex(2)} + \cdots ${termTex(k)}`}`);
+  fin.style.color = COLORS[i];
+  fin.append(sw, fe); el.appendChild(fin); flist.appendChild(el);
+  return el;
+});
+
+// pin the sidebar's scroll to the bottom for `ms` milliseconds (covers the .45 s row-open transition)
+const side = document.getElementById('side');
+let stickUntil = 0;
+function stickBottom(ms){
+  const running = performance.now() < stickUntil;
+  stickUntil = performance.now() + ms;
+  if (running) return;
+  const tick = () => {
+    side.scrollTop = side.scrollHeight;
+    if (performance.now() < stickUntil) requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+/* ---------- intro: question, formulas ---------- */
+const iq = document.getElementById('iq');
+const ffm = document.getElementById('ffm'), gfm = document.getElementById('gfm');
+const fslot = document.getElementById('fslot'), gslot = document.getElementById('gslot');
+const ihdr = document.getElementById('ihdr');
+tex(ffm, R`\textcolor{${INTRO_P_COLOR}}{f(x) = ${polyTex(NI)}}`);
+tex(gfm, R`\textcolor{${SIN_COLOR}}{g(x) = \sin x}`);
+const X0 = 6;                       // first sheet: x ∈ (-6, 6), where P9 (9 terms, degree 17) and sin x differ by < 0.006
+// formula size: f's formula starts at the left edge of the narrow, centred sheet, so it must fit from there to the
+// header's right edge; shrink it (and g's, to keep one size) only if it is wider than that
+const IFM_PX = 20;
+function fitIntroHdr(){
+  ffm.style.fontSize = gfm.style.fontSize = IFM_PX + 'px';
+  const w = ffm.offsetWidth, room = ihdr.clientWidth*(0.5 + H0/2)*0.97;
+  if (w > room) ffm.style.fontSize = gfm.style.fontSize = (IFM_PX*room/w).toFixed(2) + 'px';
+}
+
+/* ---------- tweens ---------- */
+const ease = u => u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2;
+const T = v => ({ from:v, to:v, t0:0, dur:0 });
+function val(t, now = performance.now()){
+  if (now < t.t0) return t.from;
+  if (t.dur <= 0 || now >= t.t0 + t.dur) return t.to;
+  return t.from + (t.to - t.from)*ease((now - t.t0)/t.dur);
+}
+function setT(t, to, dur, from, delay = 0){
+  const now = performance.now();
+  t.from = from === undefined ? val(t, now) : from; t.to = to; t.t0 = now + delay; t.dur = dur;
+}
+const tweening = t => { const now = performance.now(); return t.dur > 0 && now < t.t0 + t.dur; };
+// graph scene: one entry per Pk (draw-in progress, age = steps since added, visibility)
+const curves = Array.from({length:NMAX}, (_, i) => ({ k:i+1, shown:false, prog:T(0), age:T(0), vis:T(0) }));
+const V = { x:T(1.5*PI), y:T(2) };   // half-widths of the view
+// intro draw-ins: f on its sheet, g on its own sheet, and g on top of f (step 6)
+const IC = { prog:T(0), gin:T(0), sin:T(0) };
+// intro graph paper: the full-width sheet spans x = ±XFULL; a narrow sheet shows only x = ±X0 (same scale throughout)
+const XFULL = 4*PI, IY = 1.6;        // x half-width of the full sheet, y half-height (fixed)
+const H0 = X0/XFULL;                 // narrow sheet width, as a fraction of the row (≈ 0.48: two fit side by side)
+const GAP = 0.03, SIDE = (H0 + GAP)/2, OFF = 0.3;   // gap between sheets; side-by-side offset; slide distance when leaving
+// sheet layout per intro step: f's centre, f's width, f's opacity, g's centre, g's opacity (g is always narrow).
+// A hidden sheet sits OFF to its side, so it slides as it fades in or out.
+const LAYOUT = [
+  [0.5,        H0, 1,  0.5 + OFF,  0],   // 0 f alone, centred
+  [0.5 - OFF,  H0, 0,  0.5,        1],   // 1 g alone, centred (f has slid out left)
+  [0.5 - SIDE, H0, 1,  0.5 + SIDE, 1],   // 2 side by side
+  [0.5,        H0, 1,  0.5 + OFF,  0],   // 3 f alone again (g has slid out right)
+  [0.5,        H0, 1,  0.5 + OFF,  0],   // 4 f's formula revealed
+  [0.5,        1,  1,  0.5 + OFF,  0],   // 5 f's sheet widened
+  [0.5,        1,  1,  0.5 + OFF,  0],   // 6 g drawn on top of f
+];
+const LT = { fx:T(0.5), fw:T(H0), fa:T(1), gx:T(0.5 + OFF), ga:T(0) };
+// formula heights in the header (% of its height, centre of the line): one line in the middle, or two lines
+const MID = 50, LINE1 = 30, LINE2 = 77;
+const FY = { f:T(MID), g:T(MID) };
+const GON = T(0);                    // g's formula is left-aligned to g's sheet (0) or, at step 6, to f's (1)
+const TWEENS = [V.x, V.y, IC.prog, IC.gin, IC.sin, LT.fx, LT.fw, LT.fa, LT.gx, LT.ga, FY.f, FY.g];
+
+/* ---------- render a step ---------- */
+const stepin = document.getElementById('stepin'), steptot = document.getElementById('steptot');
+let cur = -1;
+function render(i, from){
+  // finish anything still drawing so quick presses never leave half-drawn graphs
+  curves.forEach(c => { if (val(c.prog) !== c.prog.to) setT(c.prog, c.prog.to, 0); });
+  [IC.prog, IC.gin, IC.sin].forEach(t => { if (val(t) !== t.to) setT(t, t.to, 0); });
+  const adj = s => Math.abs(i - from) === 1 && Math.max(i, from) === s;   // a single press into / out of step s
+  const into = s => adj(s) && i === s;                                     // a single press forward into step s
+
+  // intro
+  document.body.classList.toggle('intro-mode', i < INTRO);
+  iq.classList.toggle('on', i === 0);                          // step 1: the question, until g's formula replaces it
+  gfm.classList.toggle('on', i === 1 || i === 2 || i === 6);   // g's formula, whenever g is on screen
+  ffm.classList.toggle('on', i >= 4);                          // f's formula, from step 5 on
+  // sheets: slide / fade to this step's layout; animate only on a single press between two intro steps
+  const L = LAYOUT[Math.min(i, INTRO - 1)];
+  const step1 = from >= 0 && Math.abs(i - from) === 1 && Math.max(i, from) < INTRO;
+  const md = step1 ? (adj(5) ? 2600 : 1000) : 0;               // widening the sheet takes longer
+  [LT.fx, LT.fw, LT.fa, LT.gx, LT.ga].forEach((t, k) => setT(t, L[k], md));
+  // formulas: one line in the middle, or (step 7) f on the first line and g on the second, both on f's sheet
+  const two = i >= 6;
+  setT(FY.f, two ? LINE1 : MID, step1 ? 1000 : 0);
+  // g's formula jumps between its places while it is hidden: on the way in it waits to fade in (CSS delay);
+  // on the way back out of step 6 the jump waits until it has faded out
+  const wait = !two && from === 6 ? 550 : 0;
+  setT(FY.g, two ? LINE2 : MID, 0, undefined, wait);
+  setT(GON, two ? 1 : 0, 0, undefined, wait);
+  // f draws in on start / restart; g draws in as it first slides in (step 1)
+  const drawIn = i === 0 && (from < 0 || from >= INTRO);
+  setT(IC.prog, 1, drawIn ? 1200 : 0, drawIn ? 0 : undefined);
+  const gIn = into(1);
+  setT(IC.gin, 1, gIn ? 1200 : 0, gIn ? 0 : undefined, gIn ? 400 : 0);
+  // step 6: g drawn on top of f
+  if (i >= 6) setT(IC.sin, 1, into(6) ? 1200 : 0, into(6) ? 0 : undefined);
+  else setT(IC.sin, 0, 0);
+
+  // graph scene
+  document.body.classList.toggle('graph-mode', i >= GRAPH);
+  // n = how many polynomials are listed. Before HIDE all are drawn; from HIDE on only P7 onwards.
+  const n = i <= GRAPH ? 0 : i <= ZOOM ? Math.min(i - GRAPH, NC) : Math.min(NC + i - ZOOM, NMAX);
+  curves.forEach(c => {
+    const show = i < HIDE ? c.k <= n : (c.k >= NC && c.k <= n);
+    const age = n - c.k;
+    if (show && !c.shown){ c.shown = true; setT(c.prog, 1, 900, 0); setT(c.age, age, 0); setT(c.vis, 1, 0); }
+    else if (show){ setT(c.age, age, 400); setT(c.vis, 1, 300); }
+    else if (c.shown){ c.shown = false; setT(c.vis, 0, 300); }
+    fRows[c.k - 1].classList.toggle('on', c.k <= n);   // the list keeps every Pk, even when zoomed
+  });
+  stickBottom(700);                             // the newest Pk is the last row: keep it in view
+
+  // view: zoomed out from ZOOM on; animate only on the single step into / out of ZOOM
+  const dur = adj(ZOOM) ? 1500 : 0;
+  setT(V.x, i >= ZOOM ? 4*PI : 1.5*PI, dur);
+  setT(V.y, i >= ZOOM ? 3 : 2, dur);
+
+  stepin.value = i + 1;
+  steptot.textContent = TOTAL;
+  document.getElementById('back').disabled = i === 0;
+  document.getElementById('next').disabled = i === TOTAL - 1;
+  requestAnimationFrame(fitIntroHdr);
+}
+
+function go(i){
+  const step = Math.max(0, Math.min(TOTAL - 1, i));
+  if (step === cur) return;
+  const from = cur; cur = step; render(cur, from);
+}
+// Next during an animation finishes it (stays on the step); otherwise moves on. Back always moves.
+const animating = () => curves.some(c => tweening(c.prog)) || TWEENS.some(tweening);
+function finishAll(){
+  curves.forEach(c => { if (tweening(c.prog)) setT(c.prog, c.prog.to, 0); });
+  TWEENS.forEach(t => { if (tweening(t)) setT(t, t.to, 0); });
+}
+function next(){
+  if (animating()) finishAll();
+  else go(cur + 1);
+}
+document.getElementById('next').onclick = next;
+document.getElementById('back').onclick = () => go(cur - 1);
+document.getElementById('restart').onclick = () => go(0);
+// type a step number into the box and press Enter to jump there; Escape or clicking away cancels
+stepin.addEventListener('focus', () => stepin.select());
+stepin.addEventListener('blur', () => { stepin.value = cur + 1; });
+stepin.addEventListener('keydown', e => {
+  if (e.key === 'Enter'){
+    e.preventDefault();
+    const n = parseInt(stepin.value, 10);
+    if (Number.isFinite(n)) go(n - 1);          // go() clamps to 1 … TOTAL
+    stepin.blur();
+  } else if (e.key === 'Escape'){ e.preventDefault(); stepin.blur(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target === stepin) return;             // typing in the step box: keys are not navigation
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (['ArrowRight','PageDown',' ','Enter'].includes(e.key)){ e.preventDefault(); next(); }
+  else if (['ArrowLeft','PageUp','Backspace'].includes(e.key)){ e.preventDefault(); go(cur - 1); }
+  else if (e.key === 'Home'){ e.preventDefault(); go(0); }
+});
+
+/* ---------- canvas ---------- */
+// size the canvas for the screen and clear it; returns its CSS size, or null while hidden
+function prep(cv, ctx){
+  const W = cv.clientWidth, Hh = cv.clientHeight; if (!W || !Hh) return null;
+  const dpr = (window.devicePixelRatio || 1)*FS;     // match the on-screen size of the scaled frame
+  if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(Hh*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(Hh*dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, Hh);
+  return { W, Hh };
+}
+// grid, axes, tick labels (1, 2, 5, 10 … apart) and axis names; returns the coordinate maps
+const NICE = [1, 2, 5, 10, 20, 50];
+function drawAxes(ctx, W, Hh, xm, ym, yname = 'f(x)'){
+  const X = x => (x + xm)/(2*xm)*W, Y = y => (ym - y)/(2*ym)*Hh;
+  const xs = NICE.find(s => s*W/(2*xm) >= 45) || NICE[NICE.length - 1];
+  let ys = 1; while (ys*Hh/(2*ym) < 32) ys *= 2;
+  const cols = Math.floor(xm/xs), lines = Math.floor(ym/ys);
+
+  ctx.lineWidth = 1; ctx.strokeStyle = '#e0e3e8';
+  ctx.beginPath();
+  for (let m = -cols; m <= cols; m++){ const p = Math.round(X(m*xs)) + .5; ctx.moveTo(p, 0); ctx.lineTo(p, Hh); }
+  for (let m = -lines; m <= lines; m++){ const p = Math.round(Y(m*ys)) + .5; ctx.moveTo(0, p); ctx.lineTo(W, p); }
+  ctx.stroke();
+
+  const ax = Math.round(Y(0)) + .5, ay = Math.round(X(0)) + .5;
+  ctx.strokeStyle = '#4a4f58'; ctx.lineWidth = 1.25;
+  ctx.beginPath(); ctx.moveTo(0, ax); ctx.lineTo(W, ax); ctx.moveTo(ay, 0); ctx.lineTo(ay, Hh); ctx.stroke();
+
+  ctx.fillStyle = '#4f5662'; ctx.font = '15px KaTeX_Main, serif';   // same font as the formulas
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let m = -cols; m <= cols; m++){
+    if (m === 0) continue;
+    const v = m*xs, label = (v < 0 ? '−' : '') + Math.abs(v), inset = ctx.measureText(label).width/2 + 4;
+    ctx.fillText(label, Math.max(inset, Math.min(W - inset, X(v))), ax + 6);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let m = -lines; m <= lines; m++){
+    if (m === 0) continue;
+    const v = m*ys;
+    ctx.fillText((v < 0 ? '−' : '') + Math.abs(v), ay - 6, Math.max(9, Math.min(Hh - 9, Y(v))));
+  }
+  ctx.textBaseline = 'top'; ctx.fillText('0', ay - 6, ax + 6);
+  // axis names: x, and f(x) with italic f and x, upright brackets (as KaTeX typesets it)
+  ctx.font = 'italic 17px KaTeX_Math, serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('x', W - 10, ax - 6);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  let lx = ay + 8;
+  (yname === 'y' ? [['y','italic 17px KaTeX_Math, serif']] :
+  [['f','italic 17px KaTeX_Math, serif'], ['(','17px KaTeX_Main, serif'], ['x','italic 17px KaTeX_Math, serif'], [')','17px KaTeX_Main, serif']])
+    .forEach(([s, font]) => { ctx.font = font; ctx.fillText(s, lx, 8); lx += ctx.measureText(s).width + (s === 'f' ? 1.5 : 0); });
+  return { X, Y };
+}
+// stroke fn over x ∈ [x0, x0 + len]
+function plot(ctx, X, Y, Hh, W, fn, x0, len){
+  const N = Math.max(400, Math.round(W*1.2));
+  const clampY = y => Math.max(-2*Hh, Math.min(3*Hh, y));
+  ctx.beginPath();
+  for (let j = 0; j <= N; j++){
+    const x = x0 + len*j/N, py = clampY(Y(fn(x)));
+    j ? ctx.lineTo(X(x), py) : ctx.moveTo(X(x), py);
+  }
+  ctx.stroke();
+}
+
+// graph scene: P1 … P17
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+function drawGraph(now){
+  const sz = prep(cv, ctx); if (!sz) return;
+  const { W, Hh } = sz;
+  const xm = val(V.x, now), ym = val(V.y, now);
+  const { X, Y } = drawAxes(ctx, W, Hh, xm, ym);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const c of curves){
+    const a = val(c.vis, now), p = val(c.prog, now);
+    if (a < 0.01 || p <= 0) continue;
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = COLORS[c.k - 1];
+    ctx.lineWidth = val(c.age, now) < 0.5 ? 3.5 : 2.5;   // newest curve slightly thicker
+    plot(ctx, X, Y, Hh, W, x => P(c.k, x), -xm, 2*xm*p);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// intro: f = P9 and g = sin x, each on its own sheet spanning x = ±X0 (there they look the same); then f's sheet
+// widens on both sides (same scale), and finally g is drawn on top of f
+const iplotF = document.getElementById('iplotF'), iplotG = document.getElementById('iplotG');
+const cv0 = document.getElementById('cv0'), ctx0 = cv0.getContext('2d');
+const cvG = document.getElementById('cvG'), ctxG = cvG.getContext('2d');
+// place a sheet: centre cx and width w as fractions of the row, opacity a
+function placeSheet(el, cx, w, a){
+  el.style.left = ((cx - w/2)*100).toFixed(3) + '%';
+  el.style.width = (w*100).toFixed(3) + '%';
+  el.style.opacity = a.toFixed(3);
+  el.style.visibility = a < 0.005 ? 'hidden' : 'visible';
+}
+const labelAlpha = p => p > 0.6 ? (p - 0.6)/0.4 : 0;   // a curve's name fades in over the last part of its draw-in
+// a curve's name on the graph, "f(x)" / "g(x)", italic letters and upright brackets as KaTeX sets them
+function fname(ctx, s, x, y, color, a){
+  const parts = [[s,'italic 22px KaTeX_Math, serif'], ['(','22px KaTeX_Main, serif'], ['x','italic 22px KaTeX_Math, serif'], [')','22px KaTeX_Main, serif']];
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  let w = 0; parts.forEach(([t, f]) => { ctx.font = f; w += ctx.measureText(t).width; });
+  let lx = x - w/2;
+  parts.forEach(([t, f]) => { ctx.font = f; ctx.fillText(t, lx, y); lx += ctx.measureText(t).width; });
+  ctx.restore();
+}
+function drawIntro(now){
+  const fw = val(LT.fw, now), fa = val(LT.fa, now), ga = val(LT.ga, now);
+  placeSheet(iplotF, val(LT.fx, now), fw, fa);
+  placeSheet(iplotG, val(LT.gx, now), H0, ga);
+  // formulas: left-aligned to their sheet's left edge (the header is exactly as wide as the row of sheets)
+  const fLeft = val(LT.fx, now) - fw/2, gLeft = val(GON, now) >= 0.5 ? fLeft : val(LT.gx, now) - H0/2;
+  fslot.style.left = (fLeft*100).toFixed(3) + '%';
+  fslot.style.top = val(FY.f, now).toFixed(2) + '%';
+  gslot.style.left = (gLeft*100).toFixed(3) + '%';
+  gslot.style.top = val(FY.g, now).toFixed(2) + '%';
+
+  // f's sheet: P9 (thick, indigo), then from step 5 sin x on top (thinner, so P9 still shows along its edges)
+  if (fa > 0.005){
+    const sz = prep(cv0, ctx0);
+    if (sz){
+      const { W, Hh } = sz, xm = XFULL*fw;
+      const { X, Y } = drawAxes(ctx0, W, Hh, xm, IY, 'y');
+      ctx0.lineJoin = 'round'; ctx0.lineCap = 'round';
+      const p = val(IC.prog, now), ps = val(IC.sin, now);
+      if (p > 0){ ctx0.strokeStyle = INTRO_P_COLOR; ctx0.lineWidth = 3.5; plot(ctx0, X, Y, Hh, W, x => P(NI, x), -xm - 0.5, (2*xm + 1)*p); }
+      if (ps > 0){ ctx0.strokeStyle = SIN_COLOR; ctx0.lineWidth = 2.5; plot(ctx0, X, Y, Hh, W, Math.sin, -xm - 0.5, (2*xm + 1)*ps); }
+      // names on the graph: f(x) above the crest at −3π/2, g(x) below the trough at 3π/2 (away from the axes)
+      if (labelAlpha(p)) fname(ctx0, 'f', X(-1.5*PI), Y(1) - 24, INTRO_P_COLOR, labelAlpha(p));
+      if (labelAlpha(ps)) fname(ctx0, 'g', X(1.5*PI), Y(-1) + 26, SIN_COLOR, labelAlpha(ps));
+    }
+  }
+
+  // g's sheet: sin x on x = ±X0
+  if (ga > 0.005){
+    const sz = prep(cvG, ctxG);
+    if (sz){
+      const { W, Hh } = sz, xm = X0;
+      const { X, Y } = drawAxes(ctxG, W, Hh, xm, IY, 'y');
+      ctxG.lineJoin = 'round'; ctxG.lineCap = 'round';
+      const pg = val(IC.gin, now);
+      if (pg > 0){ ctxG.strokeStyle = SIN_COLOR; ctxG.lineWidth = 3.5; plot(ctxG, X, Y, Hh, W, Math.sin, -xm - 0.5, (2*xm + 1)*pg); }
+      if (labelAlpha(pg)) fname(ctxG, 'g', X(1.5*PI), Y(-1) + 26, SIN_COLOR, labelAlpha(pg));
+    }
+  }
+}
+
+function draw(now){
+  requestAnimationFrame(draw);
+  drawIntro(now);
+  drawGraph(now);
+}
+requestAnimationFrame(draw);
+
+mixed(document.getElementById('title'), ['Taylor series of ', R`$\sin x`, ' about ', '$x = 0']);
+// refit the formula when the window changes or the KaTeX fonts finish loading
+addEventListener('resize', () => requestAnimationFrame(fitIntroHdr));
+document.fonts.ready.then(fitIntroHdr);
+go(0);
+});
+</script>
+</body>
+</html>
